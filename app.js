@@ -40,7 +40,7 @@ const PRESETS = [
   { title: 'Перевірити всі кабінети, бюджети й оплату реклами', freq: 'week', day: 1, scope: 'one', prio: 'mid' },
   { title: 'Нові креативи на наступний місяць', freq: 'month', day: 25, scope: 'all', prio: 'mid' },
 ];
-const DEF = { base: 'UAH', rates: { UAH: 1, USD: 42, EUR: 49 }, tax: 5 };
+const DEF = { base: 'UAH', rates: { UAH: 1, USD: 42, EUR: 49 }, tax: 0 };
 const COLS = ['sources', 'projects', 'tasks', 'fin', 'routines', 'settings'];
 
 // ───────── state & storage ─────────
