@@ -107,7 +107,7 @@ th,td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .st{font-size:13px;font-weight:700;border-radius:8px;padding:3px 10px;white-space:nowrap;min-height:32px}
 .st.paid,.pu.ok{background:color-mix(in srgb,var(--grn) 15%,transparent);color:var(--grn);border-color:transparent}
 .st.overdue,.pu.late{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red);border-color:transparent}
-.st.wait,.pu.none{background:var(--soft);border-color:transparent}
+.st.wait,.pu.none,.pu.wait{background:var(--soft);border-color:transparent}
 .pu.soon{background:color-mix(in srgb,var(--amb) 18%,transparent);color:var(--amb)}
 .pu{display:inline-block;font-size:13px;font-weight:700;border-radius:8px;padding:3px 10px;white-space:nowrap}
 .purow{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-top:1px solid var(--line);align-items:center;flex-wrap:wrap}
