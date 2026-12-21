@@ -142,8 +142,8 @@ const puState = p => {
   const t = today(), d = x => Math.round((pd(x) - pd(t)) / 864e5);
   if (p.payTiming === 'invoice') { const from = addDays(p.paidUntil, 1), due = monthEnd(from), n = d(due);
     if (d(from) > 0) return { k: 'ok', l: 'оплачено до ' + fdate(p.paidUntil) };
-    if (n < 0) return { k: 'late', l: `рахунок за період з ${fdate(from)} не оплачено (${-n} дн)` };
-    return { k: n <= 3 ? 'soon' : 'wait', l: `з ${fdate(from)} — у рахунку до ${fdate(due)}` }; }
+    if (n < 0) return { k: 'late', l: `оплачено до ${fdate(p.paidUntil)}, рахунок не оплачено (${-n} дн)` };
+    return { k: n <= 3 ? 'soon' : 'wait', l: `оплачено до ${fdate(p.paidUntil)} · далі у рахунку до ${fdate(due)}` }; }
   if (p.payTiming === 'pre') { const n = d(p.paidUntil);
     if (n < 0) return { k: 'late', l: `не оплачено з ${fdate(addDays(p.paidUntil, 1))} — оплатити або стоп` };
     if (n === 0) return { k: 'soon', l: 'оплачено до сьогодні, завтра — нова оплата наперед' };
@@ -321,26 +321,30 @@ const daysBetween = (a, b) => Math.round((pd(b) - pd(a)) / 864e5) + 1;
 function invoice(sid) {
   const s = sid === 'own' ? null : src(sid), name = s ? s.name : 'Свої клієнти';
   const list = (sid === 'own' ? S.projects.filter(p => p.type === 'own' && !p.sourceId) : S.projects.filter(p => p.sourceId === sid)).filter(p => isAct(p) && (p.payTiming === 'pre' || p.payTiming === 'invoice') && p.payModel !== 'salary');
-  const rows = list.map(p => { const from = p.paidUntil ? addDays(p.paidUntil, 1) : (p.start || today()), full = periodEnd(p, from); return { p, from, full, to: full, amount: rateFor(p), on: true }; });
+  // період агенції: «оплачено до 15.12» → наступний 15.12–15.01 (дата кінця = дата початку наступного)
+  const lastPay = p => S.fin.filter(f => f.kind === 'in' && f.projectId === p.id && f.paid).sort((a, b) => (b.paidDate || b.due || '').localeCompare(a.paidDate || a.due || ''))[0];
+  const rows = list.map(p => { const from = p.paidUntil || p.start || today(), full = p.payModel === 'week' ? addDays(from, 7) : addMonths(from, 1), lp = lastPay(p);
+    return { p, from, full, to: full, amount: rateFor(p), on: true, was: p.paidUntil, wasAmt: lp ? +lp.amount : 0 }; });
+  const wasTxt = r => r.was ? `оплачено до ${dm(r.was)}${r.wasAmt ? ' (' + money(r.wasAmt, r.p.currency) + ')' : ''}` : 'раніше не оплачувався';
   const d = $('#dlg');
   const text = () => { const on = rows.filter(r => r.on), tot = on.reduce((x, r) => x + conv(r.amount, r.p.currency), 0);
-    return `${name} — на оплату\n\n${on.map(r => `${r.p.name}: ${dm(r.from)}–${dm(r.to)} — ${money(r.amount, r.p.currency)}`).join('\n') || '—'}\n\nРазом: ${money(tot)}`; };
+    return `${name} — на оплату\n\n${on.map(r => `${r.p.name}\n   ${wasTxt(r)}\n   до оплати ${dm(r.from)}–${dm(r.to)} — ${money(r.amount, r.p.currency)}`).join('\n') || '—'}\n\nРазом: ${money(tot)}`; };
   d.innerHTML = `<div><div class="dh"><div><h2>Рахунок на оплату</h2><p class="mut" style="margin:4px 0 0">${esc(name)}: наступний період кожного проєкту від дати «оплачено до». Якщо проєкт закінчується раніше, зміни дату «до», і сума перерахується.</p></div><button class="x" data-close aria-label="Закрити">×</button></div>
-  ${rows.length ? `<table class="stack"><thead><tr><th></th><th>Проєкт</th><th>Період</th><th>До</th><th>Сума</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td data-l="У рахунку"><input type="checkbox" data-ion="${i}" checked aria-label="Включити ${esc(r.p.name)}" style="width:22px;height:22px;min-height:0"></td><td data-l="Проєкт"><b>${esc(r.p.name)}</b>${r.p.paidUntil ? '' : '<br><small class="warn">дата «оплачено до» не вказана</small>'}</td><td data-l="Від">${esc(dm(r.from))}</td><td data-l="До"><input type="date" data-ito="${i}" value="${r.to}" style="min-height:38px;padding:6px 8px"></td><td data-l="Сума"><input type="number" inputmode="decimal" data-iam="${i}" value="${r.amount}" style="min-height:38px;padding:6px 8px;max-width:8em"></td></tr>`).join('')}</tbody></table>` : '<p class="mut">Немає активних проєктів з оплатою наперед.</p>'}
+  ${rows.length ? `<table class="stack"><thead><tr><th></th><th>Проєкт</th><th>Було</th><th>Від</th><th>До</th><th>Сума</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td data-l="У рахунку"><input type="checkbox" data-ion="${i}" checked aria-label="Включити ${esc(r.p.name)}" style="width:22px;height:22px;min-height:0"></td><td data-l="Проєкт"><b>${esc(r.p.name)}</b>${r.p.paidUntil ? '' : '<br><small class="warn">дата «оплачено до» не вказана</small>'}</td><td data-l="Було">${esc(r.was ? 'до ' + dm(r.was) + (r.wasAmt ? ' · ' + money(r.wasAmt, r.p.currency) : '') : '—')}</td><td data-l="Від">${esc(dm(r.from))}</td><td data-l="До"><input type="date" data-ito="${i}" value="${r.to}" style="min-height:38px;padding:6px 8px"></td><td data-l="Сума"><input type="number" inputmode="decimal" data-iam="${i}" value="${r.amount}" style="min-height:38px;padding:6px 8px;max-width:8em"></td></tr>`).join('')}</tbody></table>` : '<p class="mut">Немає активних проєктів з оплатою наперед.</p>'}
   <p class="pre" id="itxt"></p>
   <div class="fa"><button id="icp">Скопіювати рахунок</button><span class="sp"></span><button class="pri" id="ipaid">Агенція оплатила</button></div>
   <p class="note">«Агенція оплатила» запише оплату по кожному відміченому проєкту й продовжить «оплачено до».</p></div>`;
   const upd = () => { $('#itxt').textContent = text(); }; upd();
   d.querySelectorAll('[data-ion]').forEach(e => e.onchange = () => { rows[+e.dataset.ion].on = e.checked; upd(); });
   d.querySelectorAll('[data-iam]').forEach(e => e.oninput = () => { rows[+e.dataset.iam].amount = +e.value || 0; upd(); });
-  d.querySelectorAll('[data-ito]').forEach(e => e.onchange = () => { const r = rows[+e.dataset.ito]; if (!e.value || e.value < r.from) { e.value = r.to; return; } r.to = e.value;
-    r.amount = Math.round(rateFor(r.p) * Math.min(1, daysBetween(r.from, r.to) / daysBetween(r.from, r.full))); d.querySelector(`[data-iam="${e.dataset.ito}"]`).value = r.amount; upd(); });
+  d.querySelectorAll('[data-ito]').forEach(e => e.onchange = () => { const r = rows[+e.dataset.ito]; if (!e.value || e.value <= r.from) { e.value = r.to; return; } r.to = e.value;
+    r.amount = Math.round(rateFor(r.p) * Math.min(1, (daysBetween(r.from, r.to) - 1) / (daysBetween(r.from, r.full) - 1))); d.querySelector(`[data-iam="${e.dataset.ito}"]`).value = r.amount; upd(); });
   $('#icp').onclick = async () => { try { await navigator.clipboard.writeText(text()); toast('Скопійовано'); } catch (e) { toast('Виділи текст і скопіюй вручну'); } };
   $('#ipaid').onclick = async e => { const b = e.target, on = rows.filter(r => r.on && r.amount > 0); if (!on.length) return;
     if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = `Так, оплачено ${on.length} ${plural(on.length, 'проєкт', 'проєкти', 'проєктів')}`; return; }
     b.disabled = true;
     for (const r of on) { const p = proj(r.p.id);
-      await put('fin', { id: uid(), kind: 'in', projectId: p.id, sourceId: p.sourceId || '', title: `Оплата ${fdate(r.from)} – ${fdate(r.to)}`, amount: r.amount, currency: p.currency || 'UAH', period: r.from.slice(0, 7), due: today(), paid: true, paidDate: today(), created: Date.now() }, { quiet: true });
+      await put('fin', { id: uid(), kind: 'in', projectId: p.id, sourceId: p.sourceId || '', title: `Оплата ${dm(r.from)}–${dm(r.to)}`, amount: r.amount, currency: p.currency || 'UAH', period: r.from.slice(0, 7), due: today(), paid: true, paidDate: today(), created: Date.now() }, { quiet: true });
       await put('projects', { ...p, paidUntil: r.to, log: [...(p.log || []), { d: today(), t: `Оплачено ${dm(r.from)}–${dm(r.to)} · ${money(r.amount, p.currency)}` }] }, { quiet: true }); }
     d.close(); render(); toast(`Записано оплату: ${on.length} ${plural(on.length, 'проєкт', 'проєкти', 'проєктів')}`); };
   if (!d.open) d.showModal();
