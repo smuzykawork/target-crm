@@ -121,7 +121,7 @@ const amountFor = (p, m) => {
   if (p.prorate) { const s = p.start && p.start > ms ? p.start : ms, e = p.end && p.end < me ? p.end : me; const days = Math.round((pd(e) - pd(s)) / 864e5) + 1; a = a * Math.max(0, days) / +me.slice(8); }
   return Math.round(a);
 };
-const billable = (p, m) => p.payModel !== 'week' && (isAct(p) || (p.end && p.end >= m + '-01')) && amountFor(p, m) > 0;
+const billable = (p, m) => p.payModel !== 'week' && p.payTiming !== 'pre' && (isAct(p) || (p.end && p.end >= m + '-01')) && amountFor(p, m) > 0;
 const payLabel = p => { const c = p.currency || 'UAH', r = rateFor(p); switch (p.payModel) { case 'month': return money(r, c) + ' / міс'; case 'week': return money(r, c) + ' / тиждень'; case 'percent': return r + '% ≈ ' + money(monthly(p), c) + ' / міс'; case 'hour': return money(r, c) + ' / год'; case 'once': return money(r, c) + ' разово'; case 'salary': return 'у складі ЗП'; default: return ''; } };
 const activeSum = list => sumB(list.filter(isAct).map(p => ({ amount: monthly(p), currency: p.currency })));
 const finStatus = f => f.paid ? 'paid' : (f.due && f.due < today() ? 'overdue' : 'wait');
@@ -284,7 +284,7 @@ function vSources() {
   const m = curMonth();
   const card = (name, type, projects, s) => { const ids = projects.map(p => p.id); const fs = S.fin.filter(f => f.kind === 'in' && (ids.includes(f.projectId) || (s && f.sourceId === s.id)));
     const debt = sumB(fs.filter(f => finStatus(f) === 'overdue')), wait = sumB(fs.filter(f => finStatus(f) === 'wait')), act = projects.filter(isAct);
-    return `<article class="card"><div class="ch"><span>${esc(TYPES[type])}</span>${s?.contact ? `<span class="mut r">${esc(s.contact)}</span>` : ''}</div><h3>${esc(name)}</h3>${s?.terms ? `<p class="mut">${esc(s.terms)}</p>` : ''}<div class="tags">${act.map(p => `<span>${esc(p.name)}</span>`).join('') || '<span>немає активних проєктів</span>'}</div><div class="cf"><span>Активні: <b>${esc(money(activeSum(projects)))}</b> / міс</span><span>${debt ? `<span class="over">Борг ${esc(money(debt))}</span>` : wait ? `Чекаєш ${esc(money(wait))}` : 'Без боргів'}</span></div><div class="btns"><button data-recon="${esc(s ? s.id : 'own')}">Звірка за місяць</button>${s ? `<button data-es="${esc(s.id)}">Редагувати</button>` : ''}</div></article>`; };
+    return `<article class="card"><div class="ch"><span>${esc(TYPES[type])}</span>${s?.contact ? `<span class="mut r">${esc(s.contact)}</span>` : ''}</div><h3>${esc(name)}</h3>${s?.terms ? `<p class="mut">${esc(s.terms)}</p>` : ''}<div class="tags">${act.map(p => `<span>${esc(p.name)}</span>`).join('') || '<span>немає активних проєктів</span>'}</div><div class="cf"><span>Активні: <b>${esc(money(activeSum(projects)))}</b> / міс</span><span>${debt ? `<span class="over">Борг ${esc(money(debt))}</span>` : wait ? `Чекаєш ${esc(money(wait))}` : 'Без боргів'}</span></div><div class="btns">${act.some(p => p.payTiming === 'pre') ? `<button class="yel" data-inv="${esc(s ? s.id : 'own')}">Рахунок на оплату</button>` : ''}<button data-recon="${esc(s ? s.id : 'own')}">Звірка за місяць</button>${s ? `<button data-es="${esc(s.id)}">Редагувати</button>` : ''}</div></article>`; };
   const own = S.projects.filter(p => p.type === 'own' && !p.sourceId);
   const list = [...S.sources].sort((a, b) => (a.type > b.type ? 1 : -1));
   return `<div class="head"><div><h1>Агенції й компанія</h1><p class="mut">Хто дає проєкти, на яких умовах і скільки кожен винен.</p></div><button class="pri" data-act="add-src">+ Додати</button></div>
@@ -307,6 +307,37 @@ function recon(sid, m = curMonth()) {
   d.innerHTML = `<div><div class="dh"><h2>Звірка</h2><button class="x" data-close aria-label="Закрити">×</button></div><div class="mnav" style="margin-bottom:12px"><button data-rm="-1" aria-label="Попередній місяць">‹</button><b>${esc(mname(m))}</b><button data-rm="1" aria-label="Наступний місяць">›</button></div><p class="pre" id="rtxt">${esc(txt)}</p><div class="fa"><span class="sp"></span><button class="pri" id="rcp">Скопіювати</button></div><p class="note">Надішли цей текст менеджеру агенції, щоб звірити оплати.</p></div>`;
   d.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => recon(sid, addMonths(m + '-01', +b.dataset.rm).slice(0, 7)));
   $('#rcp').onclick = async () => { try { await navigator.clipboard.writeText(txt); toast('Скопійовано'); } catch (e) { toast('Виділи текст і скопіюй вручну'); } };
+  if (!d.open) d.showModal();
+}
+
+// ───────── рахунок агенції за періодами «оплачено до» ─────────
+const dm = s => { const d = pd(s); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1); };
+const daysBetween = (a, b) => Math.round((pd(b) - pd(a)) / 864e5) + 1;
+function invoice(sid) {
+  const s = sid === 'own' ? null : src(sid), name = s ? s.name : 'Свої клієнти';
+  const list = (sid === 'own' ? S.projects.filter(p => p.type === 'own' && !p.sourceId) : S.projects.filter(p => p.sourceId === sid)).filter(p => isAct(p) && p.payTiming === 'pre' && p.payModel !== 'salary');
+  const rows = list.map(p => { const from = p.paidUntil ? addDays(p.paidUntil, 1) : (p.start || today()), full = periodEnd(p, from); return { p, from, full, to: full, amount: rateFor(p), on: true }; });
+  const d = $('#dlg');
+  const text = () => { const on = rows.filter(r => r.on), tot = on.reduce((x, r) => x + conv(r.amount, r.p.currency), 0);
+    return `${name} — на оплату\n\n${on.map(r => `${r.p.name}: ${dm(r.from)}–${dm(r.to)} — ${money(r.amount, r.p.currency)}`).join('\n') || '—'}\n\nРазом: ${money(tot)}`; };
+  d.innerHTML = `<div><div class="dh"><div><h2>Рахунок на оплату</h2><p class="mut" style="margin:4px 0 0">${esc(name)}: наступний період кожного проєкту від дати «оплачено до». Якщо проєкт закінчується раніше, зміни дату «до», і сума перерахується.</p></div><button class="x" data-close aria-label="Закрити">×</button></div>
+  ${rows.length ? `<table class="stack"><thead><tr><th></th><th>Проєкт</th><th>Період</th><th>До</th><th>Сума</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td data-l="У рахунку"><input type="checkbox" data-ion="${i}" checked aria-label="Включити ${esc(r.p.name)}" style="width:22px;height:22px;min-height:0"></td><td data-l="Проєкт"><b>${esc(r.p.name)}</b>${r.p.paidUntil ? '' : '<br><small class="warn">дата «оплачено до» не вказана</small>'}</td><td data-l="Від">${esc(dm(r.from))}</td><td data-l="До"><input type="date" data-ito="${i}" value="${r.to}" style="min-height:38px;padding:6px 8px"></td><td data-l="Сума"><input type="number" inputmode="decimal" data-iam="${i}" value="${r.amount}" style="min-height:38px;padding:6px 8px;max-width:8em"></td></tr>`).join('')}</tbody></table>` : '<p class="mut">Немає активних проєктів з оплатою наперед.</p>'}
+  <p class="pre" id="itxt"></p>
+  <div class="fa"><button id="icp">Скопіювати рахунок</button><span class="sp"></span><button class="pri" id="ipaid">Агенція оплатила</button></div>
+  <p class="note">«Агенція оплатила» запише оплату по кожному відміченому проєкту й продовжить «оплачено до».</p></div>`;
+  const upd = () => { $('#itxt').textContent = text(); }; upd();
+  d.querySelectorAll('[data-ion]').forEach(e => e.onchange = () => { rows[+e.dataset.ion].on = e.checked; upd(); });
+  d.querySelectorAll('[data-iam]').forEach(e => e.oninput = () => { rows[+e.dataset.iam].amount = +e.value || 0; upd(); });
+  d.querySelectorAll('[data-ito]').forEach(e => e.onchange = () => { const r = rows[+e.dataset.ito]; if (!e.value || e.value < r.from) { e.value = r.to; return; } r.to = e.value;
+    r.amount = Math.round(rateFor(r.p) * Math.min(1, daysBetween(r.from, r.to) / daysBetween(r.from, r.full))); d.querySelector(`[data-iam="${e.dataset.ito}"]`).value = r.amount; upd(); });
+  $('#icp').onclick = async () => { try { await navigator.clipboard.writeText(text()); toast('Скопійовано'); } catch (e) { toast('Виділи текст і скопіюй вручну'); } };
+  $('#ipaid').onclick = async e => { const b = e.target, on = rows.filter(r => r.on && r.amount > 0); if (!on.length) return;
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = `Так, оплачено ${on.length} ${plural(on.length, 'проєкт', 'проєкти', 'проєктів')}`; return; }
+    b.disabled = true;
+    for (const r of on) { const p = proj(r.p.id);
+      await put('fin', { id: uid(), kind: 'in', projectId: p.id, sourceId: p.sourceId || '', title: `Оплата ${fdate(r.from)} – ${fdate(r.to)}`, amount: r.amount, currency: p.currency || 'UAH', period: r.from.slice(0, 7), due: today(), paid: true, paidDate: today(), created: Date.now() }, { quiet: true });
+      await put('projects', { ...p, paidUntil: r.to, log: [...(p.log || []), { d: today(), t: `Оплачено ${dm(r.from)}–${dm(r.to)} · ${money(r.amount, p.currency)}` }] }, { quiet: true }); }
+    d.close(); render(); toast(`Записано оплату: ${on.length} ${plural(on.length, 'проєкт', 'проєкти', 'проєктів')}`); };
   if (!d.open) d.showModal();
 }
 
@@ -502,12 +533,12 @@ function render() {
   setSync(syncState || 'ok');
 }
 
-document.addEventListener('click', e => { const g = e.target.closest('[data-close],[data-act],[data-op],[data-ep],[data-et],[data-ef],[data-es],[data-pay],[data-pf],[data-mnav],[data-recon],[data-puext],[data-puset],[data-pustop]'); if (!g) return;
+document.addEventListener('click', e => { const g = e.target.closest('[data-close],[data-act],[data-op],[data-ep],[data-et],[data-ef],[data-es],[data-pay],[data-pf],[data-mnav],[data-recon],[data-puext],[data-puset],[data-pustop],[data-inv]'); if (!g) return;
   if (g.dataset.close !== undefined) { g.closest('dialog').close(); return; }
   if (g.tagName === 'A') e.preventDefault();
   const a = g.dataset;
   if (a.act) ({ 'add-task': () => editTask(null, pdId), 'add-proj': () => editProject(), 'add-in': () => editFin(null, 'in', a.p || ''), 'add-out': () => editFin(null, 'out'), 'add-src': () => editSource(), accrue: () => accrue(route === 'finance' ? finMonth : curMonth()), settings, routines, 'toggle-done': () => { tf.showDone = !tf.showDone; render(); } })[a.act]?.();
-  else if (a.op) openProject(a.op); else if (a.ep) editProject(proj(a.ep)); else if (a.et) editTask(S.tasks.find(x => x.id === a.et)); else if (a.ef) editFin(S.fin.find(x => x.id === a.ef)); else if (a.es) editSource(src(a.es)); else if (a.recon) recon(a.recon);
+  else if (a.op) openProject(a.op); else if (a.ep) editProject(proj(a.ep)); else if (a.et) editTask(S.tasks.find(x => x.id === a.et)); else if (a.ef) editFin(S.fin.find(x => x.id === a.ef)); else if (a.es) editSource(src(a.es)); else if (a.recon) recon(a.recon); else if (a.inv) invoice(a.inv);
   else if (a.puext) extendPaid(proj(a.puext)); else if (a.puset) setPaid(proj(a.puset)); else if (a.pustop) { if (g.dataset.sure) stopProject(proj(a.pustop)); else { g.dataset.sure = 1; g.textContent = 'Точно стоп?'; } }
   else if (a.pay) { const f = S.fin.find(x => x.id === a.pay); if (f) put('fin', { ...f, paid: !f.paid, paidDate: !f.paid ? today() : '' }); }
   else if (a.pf) { pf[a.pf] = a.v; render(); }
