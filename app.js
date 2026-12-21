@@ -113,7 +113,7 @@ const money = (a, c = S.settings.base) => { try { return new Intl.NumberFormat('
 const sumB = arr => arr.reduce((s, f) => s + conv(f.amount, f.currency), 0);
 const isAct = p => p.status === 'active' || p.status === 'onboarding';
 const rateFor = (p, m = curMonth()) => { const h = (p.rateHist || []).filter(x => x.from <= m).sort((a, b) => a.from.localeCompare(b.from)); return h.length ? +h[h.length - 1].rate || 0 : +p.rate || 0; };
-const monthly = (p, m = curMonth()) => { const r = rateFor(p, m); return p.payModel === 'month' ? r : p.payModel === 'week' ? r * 52 / 12 : p.payModel === 'percent' ? (+p.budget || 0) * r / 100 : 0; };
+const monthly = (p, m = curMonth()) => { const r = rateFor(p, m); return p.payModel === 'month' ? r : p.payModel === 'week' ? r * 4 : p.payModel === 'percent' ? (+p.budget || 0) * r / 100 : 0; };
 // сума за місяць з урахуванням старту/завершення і пропорції
 const amountFor = (p, m) => {
   let a = monthly(p, m); const ms = m + '-01', me = dueFor(m, 31);
