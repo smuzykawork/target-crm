@@ -1,0 +1,20 @@
+name: Ранкове повідомлення в Telegram
+on:
+  schedule:
+    - cron: '0 6 * * *'   # 08:00 за Києвом взимку (09:00 влітку)
+  workflow_dispatch:       # кнопка «Run workflow» для перевірки
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/notify.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CRM_URL: https://smuzykawork.github.io/target-crm/
