@@ -218,7 +218,7 @@ function vToday() {
   if (!S.projects.length && !S.tasks.length && !S.sources.length) return emptyView();
   const t = today(), m = curMonth(), open = S.tasks.filter(x => !x.done);
   const over = open.filter(x => x.due && x.due < t).sort(byDue), tod = open.filter(x => x.due === t), soon = open.filter(x => x.due > t && x.due <= addDays(t, 3)).sort(byDue);
-  const inM = S.fin.filter(f => f.kind === 'in' && f.period === m), got = sumB(inM.filter(f => f.paid)), plan = sumB(inM);
+  const inM = [...S.fin.filter(f => f.kind === 'in' && f.period === m), ...planRows(m)], got = sumB(inM.filter(f => f.paid)), plan = sumB(inM);
   const debts = S.fin.filter(f => f.kind === 'in' && finStatus(f) === 'overdue').sort(byDue);
   const upc = S.fin.filter(f => f.kind === 'in' && !f.paid && f.due && f.due >= t && f.due <= addDays(t, 7)).sort(byDue);
   const act = activeP(), noAcc = S.projects.filter(p => billable(p, m) && !S.fin.some(f => f.kind === 'in' && f.projectId === p.id && f.period === m)), orphan = act.filter(p => !openTasks(p.id).length);
@@ -270,7 +270,7 @@ function vTasks() {
 }
 
 function vFinance() {
-  const m = finMonth, inM = S.fin.filter(f => f.kind === 'in' && f.period === m), outM = S.fin.filter(f => f.kind === 'out' && f.period === m);
+  const m = finMonth, inM = [...S.fin.filter(f => f.kind === 'in' && f.period === m), ...planRows(m)], outM = S.fin.filter(f => f.kind === 'out' && f.period === m);
   const got = sumB(inM.filter(f => f.paid)), wait = sumB(inM.filter(f => finStatus(f) === 'wait')), over = sumB(inM.filter(f => finStatus(f) === 'overdue')), exp = sumB(outM), tax = got * (+S.settings.tax || 0) / 100, net = got - exp - tax;
   const byT = [['company', 'Компанія'], ['agency', 'Агенції'], ['own', 'Свої клієнти']].map(([k, l]) => [l, sumB(inM.filter(f => typeOf(f) === k))]);
   const byP = {}; inM.forEach(f => { const n = proj(f.projectId)?.name || f.title || 'Інше'; byP[n] = (byP[n] || 0) + conv(f.amount, f.currency); });
@@ -280,7 +280,7 @@ function vFinance() {
   <div class="g2" style="margin-bottom:8px"><section class="slab"><small>Чистими за місяць (після витрат і податку ${esc(S.settings.tax)}%)</small><div class="big">${esc(money(net))}</div><small>Отримано ${esc(money(got))} · витрати ${esc(money(exp))} · податок ${esc(money(tax))}</small></section>
   <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><b>${esc(money(got + wait + over))}</b><span>нараховано</span></div><div><b>${esc(money(got))}</b><span>отримано</span></div><div><b>${esc(money(wait))}</b><span>очікується</span></div><div><b class="${over ? 'over' : ''}">${esc(money(over))}</b><span>прострочено</span></div></div></div>
   <section class="box"><h2>Хто до якого числа оплатив</h2>${puAll.length ? [['invoice', 'Агенції: рахунок у кінці місяця'], ['pre', 'Платять наперед'], ['post', 'Платять по закінченню періоду']].map(([k, l]) => { const a = puAll.filter(p => (p.payTiming || 'post') === k); return a.length ? `<p class="grp">${l} · ${a.length}</p>${a.map(puRow).join('')}` : ''; }).join('') : '<p class="mut">Немає активних проєктів.</p>'}</section>
-  <div class="g2"><section class="box"><h2>Усі записи</h2>${rows.length ? `<table class="stack"><thead><tr><th>Що</th><th>Сума</th><th>Дата</th><th>Статус</th></tr></thead><tbody>${rows.map(f => { const p = proj(f.projectId), st = finStatus(f); return `<tr><td data-l="Що"><button class="link" data-ef="${esc(f.id)}">${esc(p ? p.name : f.title)}</button><br><small class="mut">${esc(f.kind === 'out' ? (f.cat || 'Витрата') : (p ? f.title : TYPES[typeOf(f)]))}</small></td><td data-l="Сума"><b class="${f.kind === 'out' ? 'mut' : ''}">${f.kind === 'out' ? '−' : ''}${esc(money(f.amount, f.currency))}</b></td><td data-l="Дата">${esc(f.due ? fdate(f.due) : '')}</td><td data-l="Статус">${f.kind === 'out' ? '<span class="mut">витрата</span>' : `<button class="st ${st}" data-pay="${esc(f.id)}">${esc(FST[st])}</button>`}</td></tr>`; }).join('')}</tbody></table>` : '<p class="mut">За цей місяць записів немає. Натисни «Нарахувати місяць», щоб створити очікувані оплати.</p>'}</section>
+  <div class="g2"><section class="box"><h2>Усі записи</h2>${rows.length ? `<table class="stack"><thead><tr><th>Що</th><th>Сума</th><th>Дата</th><th>Статус</th></tr></thead><tbody>${rows.map(f => { const p = proj(f.projectId), st = finStatus(f); return `<tr><td data-l="Що"><button class="link" ${f.virt ? `data-op="${esc(f.projectId)}"` : `data-ef="${esc(f.id)}"`}>${esc(p ? p.name : f.title)}</button><br><small class="mut">${esc(f.kind === 'out' ? (f.cat || 'Витрата') : (p ? f.title : TYPES[typeOf(f)]))}</small></td><td data-l="Сума"><b class="${f.kind === 'out' ? 'mut' : ''}">${f.kind === 'out' ? '−' : ''}${esc(money(f.amount, f.currency))}</b></td><td data-l="Дата">${esc(f.due ? fdate(f.due) : '')}</td><td data-l="Статус">${f.virt ? `<span class="st ${st}" style="display:inline-block">${st === 'overdue' ? 'Прострочено' : 'Очікується'}</span>` : f.kind === 'out' ? '<span class="mut">витрата</span>' : `<button class="st ${st}" data-pay="${esc(f.id)}">${esc(FST[st])}</button>`}</td></tr>`; }).join('')}</tbody></table>` : '<p class="mut">За цей місяць записів немає. Натисни «Нарахувати місяць», щоб створити очікувані оплати.</p>'}</section>
   <div><section class="box"><h2>За джерелами</h2>${barRows(byT, v => money(v))}</section><section class="box"><h2>За проєктами</h2>${Object.keys(byP).length ? barRows(Object.entries(byP).sort((a, b) => b[1] - a[1]), v => money(v)) : '<p class="mut">Немає даних.</p>'}</section></div></div>
   <p class="note">Суми в ${esc(S.settings.base)} за курсами з налаштувань: 1 USD = ${esc(S.settings.rates.USD)} грн, 1 EUR = ${esc(S.settings.rates.EUR)} грн.</p>`;
 }
@@ -313,6 +313,22 @@ function recon(sid, m = curMonth()) {
   d.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => recon(sid, addMonths(m + '-01', +b.dataset.rm).slice(0, 7)));
   $('#rcp').onclick = async () => { try { await navigator.clipboard.writeText(txt); toast('Скопійовано'); } catch (e) { toast('Виділи текст і скопіюй вручну'); } };
   if (!d.open) d.showModal();
+}
+
+// ───────── очікувані оплати проєктів, що платять за періодами (наперед / рахунок агенції) ─────────
+function planRows(m) {
+  const out = [];
+  for (const p of S.projects) {
+    if (!isAct(p) || !p.paidUntil || p.payModel === 'salary' || !['pre', 'invoice'].includes(p.payTiming)) continue;
+    const inv = p.payTiming === 'invoice', step = s => p.payModel === 'week' ? addDays(s, 7) : addMonths(s, 1);
+    let from = inv ? p.paidUntil : addDays(p.paidUntil, 1);
+    for (let i = 0; i < 8 && from.slice(0, 7) <= m; i++, from = step(from)) {
+      if (from.slice(0, 7) !== m) continue;
+      const to = inv ? step(from) : addDays(step(from), -1);
+      out.push({ id: 'v-' + p.id + '-' + from, virt: true, kind: 'in', projectId: p.id, sourceId: p.sourceId || '', title: (inv ? 'За рахунком ' : 'Наперед ') + dm(from) + '–' + dm(to), amount: rateFor(p, m), currency: p.currency || 'UAH', period: m, due: inv ? monthEnd(from) : from, paid: false });
+    }
+  }
+  return out;
 }
 
 // ───────── рахунок агенції за періодами «оплачено до» ─────────
