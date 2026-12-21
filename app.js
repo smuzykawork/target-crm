@@ -131,12 +131,26 @@ const typeOf = f => proj(f.projectId)?.type || src(f.sourceId)?.type || 'own';
 const barRows = (rows, fmt) => { const mx = Math.max(1, ...rows.map(r => r[1])); return `<div class="bars">${rows.map(([l, v]) => `<div class="br"><span>${esc(l)}</span><i style="width:${Math.max(v > 0 ? 2 : 0, v / mx * 100)}%"></i><b>${esc(fmt(v))}</b></div>`).join('')}</div>`; };
 
 // ───────── «оплачено до» ─────────
-const puState = p => { if (!p.paidUntil) return { k: 'none', l: 'не вказано, до якого числа оплачено' }; const n = Math.round((pd(p.paidUntil) - pd(today())) / 864e5);
-  if (n < 0) return { k: 'late', n, l: `оплата закінчилась ${fdate(p.paidUntil)} (${-n} дн тому)` };
-  if (n === 0) return { k: 'soon', n, l: 'оплачено до сьогодні' }; if (n === 1) return { k: 'soon', n, l: 'оплачено до завтра' };
-  if (n <= 3) return { k: 'soon', n, l: 'оплачено до ' + fdate(p.paidUntil) }; return { k: 'ok', n, l: 'оплачено до ' + fdate(p.paidUntil) }; };
+const TIMING = { post: 'По закінченню періоду', pre: 'Наперед' };
+const periodEnd = (p, from) => p.payModel === 'week' ? addDays(from, 6) : addDays(addMonths(from, 1), -1);
+// наперед: «оплачено до» = кінець оплаченого періоду, далі має бути нова оплата.
+// по закінченню: «оплачено до» = до якого числа робота вже оплачена, гроші за наступний період чекаємо в його кінці.
+const puState = p => {
+  if (!p.paidUntil) return { k: 'none', l: 'не вказано, до якого числа оплачено' };
+  const t = today(), d = x => Math.round((pd(x) - pd(t)) / 864e5);
+  if (p.payTiming === 'pre') { const n = d(p.paidUntil);
+    if (n < 0) return { k: 'late', l: `не оплачено з ${fdate(addDays(p.paidUntil, 1))} — оплатити або стоп` };
+    if (n === 0) return { k: 'soon', l: 'оплачено до сьогодні, завтра — нова оплата наперед' };
+    if (n <= 3) return { k: 'soon', l: `оплачено до ${n === 1 ? 'завтра' : fdate(p.paidUntil)}, далі — оплата наперед` };
+    return { k: 'ok', l: 'оплачено наперед до ' + fdate(p.paidUntil) }; }
+  const due = periodEnd(p, addDays(p.paidUntil, 1)), n = d(due);
+  if (n < 0) return { k: 'late', l: `оплата за роботу до ${fdate(due)} прострочена (${-n} дн)` };
+  if (n <= 3) return { k: 'soon', l: `оплата за роботу ${n === 0 ? 'сьогодні' : n === 1 ? 'завтра' : fdate(due)}` };
+  return { k: 'ok', l: `оплачено по ${fdate(p.paidUntil)}, наступна ~${fdate(due)}` };
+};
+const puSort = p => p.paidUntil ? (p.payTiming === 'pre' ? p.paidUntil : periodEnd(p, addDays(p.paidUntil, 1))) : '9999';
 const puTracked = p => isAct(p) && p.payModel !== 'salary';
-const puRow = p => { const u = puState(p), s = src(p.sourceId); return `<div class="purow"><div><button class="link" data-op="${esc(p.id)}">${esc(p.name)}</button><small class="mut" style="display:block">${esc(s ? s.name : TYPES[p.type])} · ${esc(payLabel(p))}</small><span class="pu ${u.k}">${esc(u.l)}</span></div><div class="btns"><button class="yel" data-puext="${esc(p.id)}" title="Записати оплату і продовжити">Оплатили</button><button data-puset="${esc(p.id)}">Дата</button>${u.k === 'late' || u.k === 'soon' ? `<button class="danger" data-pustop="${esc(p.id)}">Стоп</button>` : ''}</div></div>`; };
+const puRow = p => { const u = puState(p), s = src(p.sourceId); return `<div class="purow"><div><button class="link" data-op="${esc(p.id)}">${esc(p.name)}</button><small class="mut" style="display:block">${esc(s ? s.name : TYPES[p.type])} · ${esc(payLabel(p))} · ${p.payTiming === 'pre' ? 'наперед' : 'по закінченню'}</small><span class="pu ${u.k}">${esc(u.l)}</span></div><div class="btns"><button class="yel" data-puext="${esc(p.id)}" title="Записати оплату і продовжити">Оплатили</button><button data-puset="${esc(p.id)}">Дата</button>${u.k === 'late' || u.k === 'soon' ? `<button class="danger" data-pustop="${esc(p.id)}">Стоп</button>` : ''}</div></div>`; };
 function extendPaid(p) {
   const base = p.paidUntil && p.paidUntil >= addDays(today(), -45) ? addDays(p.paidUntil, 1) : (p.start && p.start <= today() && p.start >= addDays(today(), -45) ? p.start : today());
   const ends = { week: addDays(base, 6), '2weeks': addDays(base, 13), month: addDays(addMonths(base, 1), -1) };
@@ -202,7 +216,7 @@ function vToday() {
   const debts = S.fin.filter(f => f.kind === 'in' && finStatus(f) === 'overdue').sort(byDue);
   const upc = S.fin.filter(f => f.kind === 'in' && !f.paid && f.due && f.due >= t && f.due <= addDays(t, 7)).sort(byDue);
   const act = activeP(), noAcc = S.projects.filter(p => billable(p, m) && !S.fin.some(f => f.kind === 'in' && f.projectId === p.id && f.period === m)), orphan = act.filter(p => !openTasks(p.id).length);
-  const puList = S.projects.filter(p => puTracked(p) && p.paidUntil && puState(p).k !== 'ok').sort((a, b) => a.paidUntil.localeCompare(b.paidUntil));
+  const puList = S.projects.filter(p => puTracked(p) && p.paidUntil && puState(p).k !== 'ok').sort((a, b) => puSort(a).localeCompare(puSort(b)));
   const head = over.length ? `${over.length} ${plural(over.length, 'прострочена задача', 'прострочені задачі', 'прострочених задач')}. Почни з ${over.length > 1 ? 'них' : 'неї'}` : tod.length ? `${tod.length} ${plural(tod.length, 'задача', 'задачі', 'задач')} на сьогодні` : 'На сьогодні все чисто';
   const d = new Date();
   const byT = [['company', 'Компанія'], ['agency', 'Агенції'], ['own', 'Свої клієнти']].map(([k, l]) => [l, sumB(inM.filter(f => typeOf(f) === k))]);
@@ -255,11 +269,11 @@ function vFinance() {
   const byT = [['company', 'Компанія'], ['agency', 'Агенції'], ['own', 'Свої клієнти']].map(([k, l]) => [l, sumB(inM.filter(f => typeOf(f) === k))]);
   const byP = {}; inM.forEach(f => { const n = proj(f.projectId)?.name || f.title || 'Інше'; byP[n] = (byP[n] || 0) + conv(f.amount, f.currency); });
   const rows = [...inM, ...outM].sort(byDue);
-  const puAll = S.projects.filter(puTracked).sort((a, b) => (a.paidUntil || '9999').localeCompare(b.paidUntil || '9999'));
+  const puAll = S.projects.filter(puTracked).sort((a, b) => puSort(a).localeCompare(puSort(b)));
   return `<div class="head"><div><h1>Фінанси</h1><div class="mnav" style="margin-top:8px"><button data-mnav="-1" aria-label="Попередній місяць">‹</button><b>${esc(mname(m))}</b><button data-mnav="1" aria-label="Наступний місяць">›</button></div></div><div class="btns"><button class="pri" data-act="accrue">Нарахувати місяць</button><button data-act="add-in">+ Дохід</button><button data-act="add-out">+ Витрата</button></div></div>
   <div class="g2" style="margin-bottom:8px"><section class="slab"><small>Чистими за місяць (після витрат і податку ${esc(S.settings.tax)}%)</small><div class="big">${esc(money(net))}</div><small>Отримано ${esc(money(got))} · витрати ${esc(money(exp))} · податок ${esc(money(tax))}</small></section>
   <div class="kpis" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><b>${esc(money(got + wait + over))}</b><span>нараховано</span></div><div><b>${esc(money(got))}</b><span>отримано</span></div><div><b>${esc(money(wait))}</b><span>очікується</span></div><div><b class="${over ? 'over' : ''}">${esc(money(over))}</b><span>прострочено</span></div></div></div>
-  <section class="box"><h2>Хто до якого числа оплатив</h2>${puAll.length ? puAll.map(puRow).join('') : '<p class="mut">Немає активних проєктів.</p>'}</section>
+  <section class="box"><h2>Хто до якого числа оплатив</h2>${puAll.length ? [['pre', 'Платять наперед'], ['post', 'Платять по закінченню періоду']].map(([k, l]) => { const a = puAll.filter(p => (p.payTiming === 'pre' ? 'pre' : 'post') === k); return a.length ? `<p class="grp">${l} · ${a.length}</p>${a.map(puRow).join('')}` : ''; }).join('') : '<p class="mut">Немає активних проєктів.</p>'}</section>
   <div class="g2"><section class="box"><h2>Усі записи</h2>${rows.length ? `<table class="stack"><thead><tr><th>Що</th><th>Сума</th><th>Дата</th><th>Статус</th></tr></thead><tbody>${rows.map(f => { const p = proj(f.projectId), st = finStatus(f); return `<tr><td data-l="Що"><button class="link" data-ef="${esc(f.id)}">${esc(p ? p.name : f.title)}</button><br><small class="mut">${esc(f.kind === 'out' ? (f.cat || 'Витрата') : (p ? f.title : TYPES[typeOf(f)]))}</small></td><td data-l="Сума"><b class="${f.kind === 'out' ? 'mut' : ''}">${f.kind === 'out' ? '−' : ''}${esc(money(f.amount, f.currency))}</b></td><td data-l="Дата">${esc(f.due ? fdate(f.due) : '')}</td><td data-l="Статус">${f.kind === 'out' ? '<span class="mut">витрата</span>' : `<button class="st ${st}" data-pay="${esc(f.id)}">${esc(FST[st])}</button>`}</td></tr>`; }).join('')}</tbody></table>` : '<p class="mut">За цей місяць записів немає. Натисни «Нарахувати місяць», щоб створити очікувані оплати.</p>'}</section>
   <div><section class="box"><h2>За джерелами</h2>${barRows(byT, v => money(v))}</section><section class="box"><h2>За проєктами</h2>${Object.keys(byP).length ? barRows(Object.entries(byP).sort((a, b) => b[1] - a[1]), v => money(v)) : '<p class="mut">Немає даних.</p>'}</section></div></div>
   <p class="note">Суми в ${esc(S.settings.base)} за курсами з налаштувань: 1 USD = ${esc(S.settings.rates.USD)} грн, 1 EUR = ${esc(S.settings.rates.EUR)} грн.</p>`;
@@ -300,7 +314,7 @@ function pdHtml(p) {
   const ts = S.tasks.filter(t => t.projectId === p.id), open = ts.filter(t => !t.done).sort(byDue), done = ts.filter(t => t.done && !t.skipped).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)).slice(0, 5);
   const fs = S.fin.filter(f => f.projectId === p.id).sort((a, b) => (b.due || '').localeCompare(a.due || '')), s = src(p.sourceId);
   const total = sumB(fs.filter(f => f.kind === 'in' && f.paid)), rts = S.routines.filter(r => routineMatches(r, p) && !r.off);
-  const info = [['Клієнт', p.client], ['Ніша', p.niche], ['Платформи', (p.platforms || []).join(', ')], ['Оплата', payLabel(p)], ['Рекламний бюджет', p.budget ? money(p.budget, p.currency) + ' / міс' : ''], ['KPI', p.kpi], ['День оплати', p.payDay ? (p.payDay2 ? '50% — ' + dayLabel(p.payDay) + ', 50% — ' + dayLabel(p.payDay2) : dayLabel(p.payDay)) : ''], ['Старт', p.start ? fdate(p.start) + ' ' + p.start.slice(0, 4) : ''], ['Завершення', p.end ? fdate(p.end) + ' ' + p.end.slice(0, 4) : ''], ['Неповний місяць', p.prorate ? 'рахується пропорційно' : ''], ['Заробив за весь час', money(total)]].filter(x => x[1]);
+  const info = [['Клієнт', p.client], ['Ніша', p.niche], ['Платформи', (p.platforms || []).join(', ')], ['Оплата', payLabel(p)], ['Рекламний бюджет', p.budget ? money(p.budget, p.currency) + ' / міс' : ''], ['KPI', p.kpi], ['Коли платить', TIMING[p.payTiming || 'post']], ['День оплати', p.payDay ? (p.payDay2 ? '50% — ' + dayLabel(p.payDay) + ', 50% — ' + dayLabel(p.payDay2) : dayLabel(p.payDay)) : ''], ['Старт', p.start ? fdate(p.start) + ' ' + p.start.slice(0, 4) : ''], ['Завершення', p.end ? fdate(p.end) + ' ' + p.end.slice(0, 4) : ''], ['Неповний місяць', p.prorate ? 'рахується пропорційно' : ''], ['Заробив за весь час', money(total)]].filter(x => x[1]);
   const hist = (p.rateHist || []).slice().sort((a, b) => a.from.localeCompare(b.from));
   return `<div><div class="dh"><div><p class="mut" style="margin:0">${esc(TYPES[p.type] || '')}${s ? ' · ' + esc(s.name) : ''}</p><h2>${esc(p.name)}</h2></div><button class="x" data-close aria-label="Закрити">×</button></div>
   <div class="btns"><select id="pdst" style="width:auto" aria-label="Статус">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}" ${p.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button data-ep="${esc(p.id)}">Редагувати</button></div>
@@ -342,9 +356,9 @@ const projOpts = (none = 'Без проєкту') => [['', none], ...S.projects.
 const curO = CURS.map(c => [c, c]);
 
 function editProject(p) { const isNew = !p, old = p;
-  p = p ? { ...p, rateFrom: curMonth() } : { id: uid(), type: 'own', sourceId: '', status: 'active', payModel: 'month', currency: S.settings.base, payDay: 31, platforms: ['Meta'], start: today(), log: [], created: Date.now(), onboard: true };
+  p = p ? { ...p, rateFrom: curMonth() } : { id: uid(), type: 'own', sourceId: '', status: 'active', payModel: 'month', currency: S.settings.base, payDay: 31, payTiming: 'post', platforms: ['Meta'], start: today(), log: [], created: Date.now(), onboard: true };
   const F = [{ k: 'name', l: 'Назва проєкту', req: 1, w: 1 }, { k: 'sourceId', l: 'Звідки проєкт', t: 'select', o: srcOpts() }, { k: 'type', l: 'Тип (якщо без джерела)', t: 'select', o: Object.entries(TYPES) }, { k: 'client', l: 'Клієнт / контакт' }, { k: 'niche', l: 'Ніша' }, { k: 'status', l: 'Статус', t: 'select', o: Object.entries(STATUS) }, { k: 'platforms', l: 'Платформи', t: 'multi', o: PLATF },
-    { k: 'payModel', l: 'Модель оплати', t: 'select', o: Object.entries(PAYM) }, { k: 'rate', l: 'Ставка (сума, % або за годину)', t: 'number' }];
+    { k: 'payModel', l: 'Модель оплати', t: 'select', o: Object.entries(PAYM) }, { k: 'payTiming', l: 'Коли платить', t: 'select', o: Object.entries(TIMING) }, { k: 'rate', l: 'Ставка (сума, % або за годину)', t: 'number' }];
   if (!isNew) F.push({ k: 'rateFrom', l: 'Якщо ставка змінилась — з якого місяця', t: 'month', hint: 'Старі місяці лишаться за старою ставкою' });
   F.push({ k: 'currency', l: 'Валюта', t: 'select', o: curO }, { k: 'payDay', l: 'День оплати', t: 'number', hint: '31 = останній день місяця' }, { k: 'payDay2', l: 'Друга половина (50/50), число', t: 'number', hint: 'Лиши пустим, якщо платять одразу' }, { k: 'budget', l: 'Рекламний бюджет / міс', t: 'number' },
     { k: 'start', l: 'Старт', t: 'date' }, { k: 'paidUntil', l: 'Оплачено до (включно)', t: 'date' }, { k: 'end', l: 'Завершення (якщо відомо)', t: 'date' }, { k: 'prorate', l: 'За неповний місяць рахувати пропорційно днях роботи', t: 'check' }, { k: 'kpi', l: 'KPI', ph: 'Напр. CPL ≤ 150 грн', w: 1 },

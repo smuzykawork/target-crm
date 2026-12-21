@@ -41,12 +41,15 @@ const tod = open.filter(t => t.due === today);
 const inc = S.fin.filter(f => f.kind === 'in' && !f.paid);
 const payToday = inc.filter(f => f.due === today);
 const payLate = inc.filter(f => f.due && f.due < today);
-const pu = S.projects.filter(p => isAct(p) && p.payModel !== 'salary' && p.paidUntil && p.paidUntil <= addDays(today, 1)).sort((a, b) => a.paidUntil.localeCompare(b.paidUntil));
+const addMonths = (s, k) => { const d = pd(s), day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + k); const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate(); d.setUTCDate(Math.min(day, last)); return ymd(d); };
+const periodEnd = (p, from) => p.payModel === 'week' ? addDays(from, 6) : addDays(addMonths(from, 1), -1);
+const payDue = p => p.payTiming === 'pre' ? addDays(p.paidUntil, 1) : periodEnd(p, addDays(p.paidUntil, 1));
+const pu = S.projects.filter(p => isAct(p) && p.payModel !== 'salary' && p.paidUntil && payDue(p) <= addDays(today, 1)).sort((a, b) => payDue(a).localeCompare(payDue(b)));
 
 const L = [];
 const task = t => `• ${esc(t.title)}${t.projectId ? ' — <i>' + esc(pname(t.projectId)) + '</i>' : ''}`;
 L.push(`<b>Доброго ранку! ${fdate(today)}</b>`);
-if (pu.length) { L.push('', '<b>💳 Оплата проєктів</b>'); for (const p of pu) { const n = Math.round((pd(p.paidUntil) - pd(today)) / 864e5); L.push(`• ${esc(p.name)} — ${n < 0 ? `закінчилась ${fdate(p.paidUntil)}, оплатити або стоп` : n === 0 ? 'оплачено до сьогодні' : 'оплачено до завтра'}`); } }
+if (pu.length) { L.push('', '<b>💳 Оплата проєктів</b>'); for (const p of pu) { const due = payDue(p), k = Math.round((pd(due) - pd(today)) / 864e5); L.push(`• ${esc(p.name)} — ${p.payTiming === 'pre' ? (k < 0 ? `не оплачено з ${fdate(due)}, оплатити або стоп` : k === 0 ? 'сьогодні нова оплата наперед' : 'завтра нова оплата наперед') : (k < 0 ? `оплата за роботу прострочена з ${fdate(due)}` : k === 0 ? 'сьогодні оплата за роботу' : 'завтра оплата за роботу')}`); } }
 if (over.length) { L.push('', `<b>🔴 Прострочені задачі (${over.length})</b>`); over.slice(0, 15).forEach(t => L.push(task(t) + ` (${fdate(t.due)})`)); }
 if (tod.length) { L.push('', `<b>📌 Сьогодні (${tod.length})</b>`); tod.slice(0, 20).forEach(t => L.push(task(t))); }
 if (payToday.length) { L.push('', '<b>💰 Мають заплатити сьогодні</b>'); payToday.forEach(f => L.push(`• ${esc(pname(f.projectId) || f.title)} — ${money(conv(f.amount, f.currency))}`)); }
