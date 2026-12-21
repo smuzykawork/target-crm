@@ -17,7 +17,7 @@ const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&
 async function load() {
   const rows = [];
   for (let from = 0; ; from += 1000) {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/items?select=user_id,col,id,data&order=user_id&offset=${from}&limit=1000`, { headers: { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY } });
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/items?select=user_id,col,id,data&order=user_id&offset=${from}&limit=1000`, { headers: SUPABASE_SERVICE_KEY.startsWith('sb_') ? { apikey: SUPABASE_SERVICE_KEY } : { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY } });
     if (!r.ok) throw new Error('Supabase ' + r.status + ' ' + await r.text());
     const d = await r.json(); rows.push(...d); if (d.length < 1000) break;
   }

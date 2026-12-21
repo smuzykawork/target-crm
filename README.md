@@ -32,12 +32,12 @@ CRM таргетолога: проєкти від компанії, агенці
 ### 5. Ранкові повідомлення в Telegram
 1. У Telegram напиши [@BotFather](https://t.me/BotFather) → `/newbot` → придумай назву. Отримаєш **токен**.
 2. Напиши своєму боту будь-що, потім відкрий у браузері `https://api.telegram.org/bot<ТОКЕН>/getUpdates` і знайди `"chat":{"id": ЧИСЛО`. Це **chat id**.
-3. У Supabase **Project Settings → API** скопіюй **service_role** key (він секретний, нікому не показуй).
+3. У Supabase **Project Settings → API** скопіюй **Secret key** (`sb_secret_…`, кнопка з оком → копіювати). Він секретний, нікому не показуй.
 4. На GitHub: **Settings → Secrets and variables → Actions → New repository secret**, додай чотири секрети:
    | Назва | Значення |
    |---|---|
    | `SUPABASE_URL` | Project URL |
-   | `SUPABASE_SERVICE_KEY` | service_role key |
+   | `SUPABASE_SERVICE_KEY` | Secret key (`sb_secret_…`) |
    | `TELEGRAM_TOKEN` | токен бота |
    | `TELEGRAM_CHAT_ID` | chat id |
 5. Перевір: **Actions → «Ранкове повідомлення в Telegram» → Run workflow**. Має прийти повідомлення.
