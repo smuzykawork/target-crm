@@ -23,8 +23,12 @@ async function load() {
   }
   return rows;
 }
+const H = SUPABASE_SERVICE_KEY.startsWith('sb_') ? { apikey: SUPABASE_SERVICE_KEY } : { apikey: SUPABASE_SERVICE_KEY, Authorization: 'Bearer ' + SUPABASE_SERVICE_KEY };
 const rows = await load();
 const uid = process.env.CRM_USER_ID || rows[0]?.user_id;
+const manual = process.env.GITHUB_EVENT_NAME === 'workflow_dispatch';
+const sentDay = rows.find(r => r.user_id === uid && r.col === 'meta' && r.id === 'notify')?.data?.day;
+if (!manual && sentDay === today) { console.log('Сьогодні вже надіслано'); process.exit(0); }
 const S = { sources: [], projects: [], tasks: [], fin: [], settings: { base: 'UAH', rates: { UAH: 1, USD: 42, EUR: 49 } } };
 for (const r of rows) if (r.user_id === uid) { if (r.col === 'settings') S.settings = { ...S.settings, ...r.data }; else if (S[r.col]) S[r.col].push(r.data); }
 
@@ -70,4 +74,5 @@ if (CRM_URL) L.push('', `<a href="${esc(CRM_URL)}">Відкрити CRM</a>`);
 
 const r = await fetch(`https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: TELEGRAM_CHAT_ID, text: L.join('\n'), parse_mode: 'HTML', disable_web_page_preview: true }) });
 if (!r.ok) { console.error('Telegram', r.status, await r.text()); process.exit(1); }
+await fetch(`${SUPABASE_URL}/rest/v1/items?on_conflict=user_id,col,id`, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }, body: JSON.stringify({ user_id: uid, col: 'meta', id: 'notify', data: { day: today, at: new Date().toISOString() } }) }).catch(() => {});
 console.log('Надіслано');
