@@ -30,12 +30,12 @@ CRM таргетолога: проєкти від компанії, агенці
 На Android: Chrome → меню ⋮ → **«Додати на головний екран»**.
 
 ### 5. Ранкові повідомлення в Telegram
-1. У Telegram напиши [@BotFather](https://t.me/BotFather) → `/newbot` → придумай назву. Отримаєш **токен**.
-2. Напиши своєму боту будь-що, потім відкрий у браузері `https://api.telegram.org/bot<ТОКЕН>/getUpdates` і знайди `"chat":{"id": ЧИСЛО`. Це **chat id**.
-3. У Supabase **Project Settings → API** скопіюй **Secret key** (`sb_secret_…`, кнопка з оком → копіювати). Він секретний, нікому не показуй.
-4. На GitHub: **Settings → Secrets and variables → Actions → New repository secret**, додай чотири секрети:
-   | Назва | Значення |
-   |---|---|
+Розсилку щодня о 10:00 за Києвом робить сам Supabase: планувальник `pg_cron` викликає функцію `telegram-digest` (код у [`supabase/functions/telegram-digest`](supabase/functions/telegram-digest/index.ts)).
+- Токен бота зберігається в Supabase: **Edge Functions → Secrets → `TELEGRAM_TOKEN`**.
+- Повідомлення приходить одне на день. У ньому задачі на сьогодні, прострочене, хто має заплатити і в кого закінчується оплата, а в понеділок ще й підсумок тижня.
+- Щоб надіслати повідомлення поза розкладом: **Actions → «Ранкове повідомлення в Telegram (вручну)» → Run workflow** (потрібні секрети з розділу нижче).
+
+---|---|
    | `SUPABASE_URL` | Project URL |
    | `SUPABASE_SERVICE_KEY` | Secret key (`sb_secret_…`) |
    | `TELEGRAM_TOKEN` | токен бота |
